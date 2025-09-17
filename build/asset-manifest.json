@@ -1,0 +1,15 @@
+{
+  "files": {
+    "main.css": "/voice-ai-playground/static/css/main.35b415e7.css",
+    "main.js": "/voice-ai-playground/static/js/main.de1cda06.js",
+    "static/js/453.ca2aa976.chunk.js": "/voice-ai-playground/static/js/453.ca2aa976.chunk.js",
+    "index.html": "/voice-ai-playground/index.html",
+    "main.35b415e7.css.map": "/voice-ai-playground/static/css/main.35b415e7.css.map",
+    "main.de1cda06.js.map": "/voice-ai-playground/static/js/main.de1cda06.js.map",
+    "453.ca2aa976.chunk.js.map": "/voice-ai-playground/static/js/453.ca2aa976.chunk.js.map"
+  },
+  "entrypoints": [
+    "static/css/main.35b415e7.css",
+    "static/js/main.de1cda06.js"
+  ]
+}

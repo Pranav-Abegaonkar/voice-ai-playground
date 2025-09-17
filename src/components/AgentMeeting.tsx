@@ -2,95 +2,71 @@ import React, { useState } from "react";
 import { MeetingProvider } from "@videosdk.live/react-sdk";
 import { MeetingContainer } from "./agent-meeting/MeetingContainer";
 import { MeetingInterface } from "./agent-meeting/MeetingInterface";
+import { getToken, createMeeting, dispatchAgent } from "../utils/api";
 
 const AgentMeeting: React.FC = () => {
-  const params = new URLSearchParams(window.location.search);
-  const meetingIdFromUrl = params.get("meetingId");
-  const tokenFromUrl = params.get("token");
-
-  const [meetingId, setMeetingId] = useState<string | null>(meetingIdFromUrl);
-  const [token, setToken] = useState<string | null>(tokenFromUrl);
+  const [meetingId, setMeetingId] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
-  const [inputToken, setInputToken] = useState(tokenFromUrl || "");
-  const [inputMeetingId, setInputMeetingId] = useState(meetingIdFromUrl || "");
-  const [userInteracted, setUserInteracted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // Check if we should auto-join (when URL has both token and meetingId)
-  const shouldAutoJoin = !!(meetingIdFromUrl && tokenFromUrl && userInteracted);
-
-  const handleUpdateParams = () => {
-    const newUrl = `${window.location.pathname}?token=${inputToken}&meetingId=${inputMeetingId}`;
-    window.history.pushState({}, "", newUrl);
-    setToken(inputToken);
-    setMeetingId(inputMeetingId);
-  };
-
-  // Show missing parameters UI if token or meetingId is not provided
-  if (!token || !meetingId) {
-    return (
-      <div className="app-container">
-        <div>
-          <div className="missing-params">
-            <p>Please provide the following parameters:</p>
-
-            <div className="input-group">
-              <div className="input-field">
-                <label htmlFor="token">VideoSDK Token:</label>
-                <input
-                  type="text"
-                  id="token"
-                  value={inputToken}
-                  onChange={(e) => setInputToken(e.target.value)}
-                  placeholder="Enter your VideoSDK token"
-                />
-              </div>
-
-              <div className="input-field">
-                <label htmlFor="meetingId">Meeting ID:</label>
-                <input
-                  type="text"
-                  id="meetingId"
-                  value={inputMeetingId}
-                  onChange={(e) => setInputMeetingId(e.target.value)}
-                  placeholder="Enter your meeting ID"
-                />
-              </div>
-
-              <button
-                onClick={handleUpdateParams}
-                disabled={!inputToken || !inputMeetingId}
-                className="update-button"
-              >
-                Start Conversation
-              </button>
-            </div>
-
-            <p className="help-text">
-              Or add them directly to the URL:
-              <br />
-              ?token=YOUR_TOKEN&meetingId=YOUR_MEETING_ID
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const handleConnect = () => {
+  const handleJoinMeeting = async (agentType: string) => {
     if (isConnecting) return;
+    
     setIsConnecting(true);
-    setIsConnected(true);
-  };
+    setError(null);
 
-  const handleStartMeeting = () => {
-    setUserInteracted(true);
+    try {
+      // Step 1: Get token
+      const authToken = await getToken();
+      if (!authToken) {
+        throw new Error("Failed to get authentication token");
+      }
+
+      // Step 2: Create meeting
+      const { meetingId: newMeetingId, err: meetingError } = await createMeeting({ token: authToken });
+      if (meetingError || !newMeetingId) {
+        throw new Error(meetingError || "Failed to create meeting");
+      }
+
+      // Step 3: Dispatch agent based on selected type
+      const agentId = agentType === "realtime" ? "Nrealtime" : "Ncascading";
+      console.log(`Dispatching ${agentType} agent with ID: ${agentId}`);
+      
+      try {
+        await dispatchAgent(agentId, newMeetingId, authToken);
+        console.log("Agent dispatched successfully");
+      } catch (dispatchError) {
+        console.warn("Agent dispatch failed, but continuing with meeting:", dispatchError);
+        // Don't throw here - we can still join the meeting even if agent dispatch fails
+      }
+
+      // Step 4: Set meeting details and connect
+      setToken(authToken);
+      setMeetingId(newMeetingId);
+      setIsConnected(true);
+      
+      // Update URL with meeting details
+      const newUrl = `${window.location.pathname}?token=${authToken}&meetingId=${newMeetingId}`;
+      window.history.pushState({}, "", newUrl);
+
+    } catch (err) {
+      console.error("Error joining meeting:", err);
+      setError(err instanceof Error ? err.message : "Failed to join meeting");
+    } finally {
+      setIsConnecting(false);
+    }
   };
 
   const handleDisconnect = () => {
     setIsConnected(false);
     setIsConnecting(false);
-    setUserInteracted(false);
+    setMeetingId(null);
+    setToken(null);
+    setError(null);
+    // Clear URL parameters
+    window.history.pushState({}, "", window.location.pathname);
   };
 
   // If we have meeting details, render the meeting provider
@@ -107,39 +83,31 @@ const AgentMeeting: React.FC = () => {
         }}
         token={token}
         reinitialiseMeetingOnConfigChange={false}
-        joinWithoutUserInteraction={shouldAutoJoin}
+        joinWithoutUserInteraction={false}
       >
-        {shouldAutoJoin ? (
-          // Auto-join: go directly to MeetingInterface
-          <MeetingInterface
-            meetingId={meetingId}
-            onDisconnect={handleDisconnect}
-          />
-        ) : meetingIdFromUrl && tokenFromUrl && !userInteracted ? (
-          // Direct link but no user interaction yet (for autoplay policy)
-          <MeetingContainer
-            onConnect={handleStartMeeting}
-            isConnecting={false}
-          />
-        ) : // Manual join: show container first, then interface after connection
-        isConnected ? (
+        {isConnected ? (
           <MeetingInterface
             meetingId={meetingId}
             onDisconnect={handleDisconnect}
           />
         ) : (
           <MeetingContainer
-            onConnect={handleConnect}
+            onConnect={handleJoinMeeting}
             isConnecting={isConnecting}
+            error={error}
           />
         )}
       </MeetingProvider>
     );
   }
 
-  // No meeting details provided - show input form
+  // Show landing page with Join button
   return (
-    <MeetingContainer onConnect={handleConnect} isConnecting={isConnecting} />
+    <MeetingContainer 
+      onConnect={handleJoinMeeting} 
+      isConnecting={isConnecting}
+      error={error}
+    />
   );
 };
 
